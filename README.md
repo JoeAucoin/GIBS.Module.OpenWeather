@@ -16,8 +16,8 @@ A Blazor module for [Oqtane CMS](https://www.oqtane.org) that displays real-time
 
 ### Prerequisites
 
-- Oqtane CMS v6.1.2+  
-- .NET 9 SDK  
+- Oqtane CMS v11.0.0
+- .NET 11 SDK
 - [OpenWeather API Key](https://home.openweathermap.org/users/sign_up)
 
 ### Installation
@@ -26,9 +26,10 @@ A Blazor module for [Oqtane CMS](https://www.oqtane.org) that displays real-time
     ```sh
     git clone https://github.com/JoeAucoin/GIBS.Module.OpenWeather.git
     ```
-2. **Build the solution**
+2. **Build the module**
     - Open in Visual Studio
-    - Build the project
+    - Build the Client and Server projects against an existing `oqtane.framework` .NET 11 Debug build
+    - The Package project post-build scripts deploy into `oqtane.framework`; do not run them if that checkout must remain unchanged
 
 3. **Add the module to your Oqtane site**
     - Log in as an admin
