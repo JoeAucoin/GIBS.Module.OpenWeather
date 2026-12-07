@@ -6,6 +6,7 @@
 
 @namespace GIBS.Module.OpenWeather
 @inherits ModuleBase
+@implements IDisposable
 @inject IOpenWeatherService OpenWeatherService
 @inject NavigationManager NavigationManager
 @inject IStringLocalizer<Index> Localizer
@@ -239,8 +240,11 @@
     private bool _isLoading = true;
     private string? _errorMessage;
     private bool _scriptsLoaded = false; // New flag
+    private bool _visualsStarted;
+    private bool _disposed;
+    private bool _enableDebugMode;
 
-  //  List<OpenWeather>? _OpenWeathers; 
+  //  List<OpenWeather>? _OpenWeathers;
 
     private string TempUnit => _units?.ToLower() == "metric" ? "°C" : "°F";
     private string WindSpeedUnit => _units?.ToLower() == "metric" ? "m/s" : "mph";
@@ -275,6 +279,7 @@
             _longitude = SettingService.GetSetting(ModuleState.Settings, "SettingLongitude", "");
             _mapZoom =  SettingService.GetSetting(ModuleState.Settings, "SettingZoomLevel", "");
             _units = SettingService.GetSetting(ModuleState.Settings, "SettingUnits", "imperial"); // Default to imperial
+            _enableDebugMode = bool.Parse(SettingService.GetSetting(ModuleState.Settings, "EnableDebugMode", "false"));
 
             if (string.IsNullOrEmpty(_apiKey) && UserSecurity.IsAuthorized(PageState.User, RoleNames.Admin))
             {
@@ -354,47 +359,68 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await base.OnAfterRenderAsync(firstRender);
-
-        if (firstRender)
+        try
         {
-            // Wait for all required scripts to be loaded (Chart.js, Leaflet, and Module.js)
-            _scriptsLoaded = await WaitForScriptsToLoadAsync();
-            if (_scriptsLoaded)
+            await base.OnAfterRenderAsync(firstRender);
+            if (_disposed) return;
+
+            if (firstRender)
             {
-                StateHasChanged(); 
+                try
+                {
+                    _scriptsLoaded = await WaitForScriptsToLoadAsync();
+                    if (_disposed) return;
+                    if (!_scriptsLoaded && string.IsNullOrEmpty(_errorMessage))
+                    {
+                        _errorMessage = "Weather scripts could not be loaded. Check logs for details.";
+                    }
+                    StateHasChanged();
+                    return;
+                }
+                catch (Exception ex) when (!_disposed)
+                {
+                    await logger.LogError(ex, "Error loading weather scripts: {ErrorMessage}", ex.Message);
+                    if (!_disposed)
+                    {
+                        _errorMessage = "Weather scripts could not be loaded. Check logs for details.";
+                        StateHasChanged();
+                    }
+                    return;
+                }
             }
-        }
 
-        if (_scriptsLoaded && !_isLoading && string.IsNullOrEmpty(_errorMessage) && _weatherData != null)
-        {
-            // Hourly Charts
+            if (_disposed || _visualsStarted || !_scriptsLoaded || _isLoading ||
+                !string.IsNullOrEmpty(_errorMessage) || _weatherData == null) return;
+
+            _visualsStarted = true;
             if (_weatherData.hourly != null && _weatherData.hourly.Any())
             {
                 try
                 {
                     await RenderHourlyTempChart(_weatherData.hourly);
+                    if (_disposed) return;
                     await RenderHourlyWindChart(_weatherData.hourly);
                 }
-                catch (JSException ex) { await HandleChartJsError("Hourly", ex); }
-                catch (Exception ex) { await HandleChartGeneralError("Hourly", ex); }
+                catch (JSException ex) when (!_disposed) { await HandleChartJsError("Hourly", ex); return; }
+                catch (Exception ex) when (!_disposed) { await HandleChartGeneralError("Hourly", ex); return; }
             }
             else { await logger.LogWarning("Hourly weather data is null or empty. Cannot render hourly charts."); }
 
-            // Daily Charts
+            if (_disposed) return;
             if (_weatherData.daily != null && _weatherData.daily.Any())
             {
                 try
                 {
                     await RenderDailyTempChart(_weatherData.daily);
+                    if (_disposed) return;
                     await RenderDailyWindChart(_weatherData.daily);
                 }
-                catch (JSException ex) { await HandleChartJsError("Daily", ex); }
-                catch (Exception ex) { await HandleChartGeneralError("Daily", ex); }
+                catch (JSException ex) when (!_disposed) { await HandleChartJsError("Daily", ex); return; }
+                catch (Exception ex) when (!_disposed) { await HandleChartGeneralError("Daily", ex); return; }
             }
             else { await logger.LogWarning("Daily weather data is null or empty. Cannot render daily charts."); }
 
-            // Initialize Map
+            if (_disposed) return;
             if (_locationData != null && double.TryParse(_latitude, System.Globalization.CultureInfo.InvariantCulture, out double lat) &&
                 double.TryParse(_longitude, System.Globalization.CultureInfo.InvariantCulture, out double lon))
             {
@@ -402,35 +428,34 @@
             }
             else { await logger.LogWarning("Map cannot be initialized due to missing location data or invalid lat/lon settings."); }
         }
-        else { LogSkippingChartOrMapRender(); }
+        catch (OperationCanceledException) when (_disposed) { }
+        catch (JSDisconnectedException) when (_disposed) { }
     }
 
-        private async Task HandleChartJsError(string chartType, JSException ex)
+    public void Dispose()
+    {
+        _disposed = true;
+    }
+
+    private async Task HandleChartJsError(string chartType, JSException ex)
     {
         await logger.LogError(ex, "JavaScript error rendering {ChartType} chart(s): {ErrorMessage}", chartType, ex.Message);
-        if (!_errorMessage?.Contains($"{chartType} Chart Error") == true)
+        if (!_disposed && !(_errorMessage?.Contains($"{chartType} Chart Error") ?? false))
         {
             _errorMessage = $"{chartType} Chart Error: {ex.Message}. Check browser console.";
             StateHasChanged();
         }
     }
-    
+
     private async Task HandleChartGeneralError(string chartType, Exception ex)
     {
         await logger.LogError(ex, "General error rendering {ChartType} chart(s): {ErrorMessage}", chartType, ex.Message);
-        if (!_errorMessage?.Contains($"{chartType} Chart Rendering Error") == true)
+        if (!_disposed && !(_errorMessage?.Contains($"{chartType} Chart Rendering Error") ?? false))
         {
             _errorMessage = $"{chartType} Chart Rendering Error: {ex.Message}.";
             StateHasChanged();
         }
     }
-
-        private async void LogSkippingChartOrMapRender() 
-    {
-        if (!_scriptsLoaded) await logger.LogWarning("Skipping render: Scripts not marked as loaded.");
-        if (!string.IsNullOrEmpty(_errorMessage)) await logger.LogWarning("Skipping render: Error message present - {ErrorMessage}", _errorMessage);
-    }
-
 
     private async Task InitializeMap(double latitude, double longitude)
     {
@@ -442,19 +467,19 @@
             await JSRuntime.InvokeVoidAsync("GIBS.OpenWeather.initializeMap", 
                 mapDivId, latitude, longitude, _mapZoom, _locationName, leafletImagesPath);
         }
-        catch (JSException ex)
+        catch (JSException ex) when (!_disposed)
         {
             await logger.LogError(ex, "JavaScript error initializing map: {ErrorMessage}", ex.Message);
-            if (!_errorMessage?.Contains("Map Error") == true)
+            if (!_disposed && !(_errorMessage?.Contains("Map Error") ?? false))
             {
                 _errorMessage = $"Map Error: {ex.Message}. Check browser console.";
                 StateHasChanged();
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!_disposed)
         {
             await logger.LogError(ex, "General error initializing map: {ErrorMessage}", ex.Message);
-             if (!_errorMessage?.Contains("Map Initialization Error") == true)
+            if (!_disposed && !(_errorMessage?.Contains("Map Initialization Error") ?? false))
             {
                 _errorMessage = $"Map Initialization Error: {ex.Message}.";
                 StateHasChanged();
@@ -566,32 +591,32 @@
         int elapsedMs = 0;
         int checkIntervalMs = 100;
 
-        while (elapsedMs < maxWaitMs)
+        while (elapsedMs < maxWaitMs && !_disposed)
         {
-            // Check if Chart.js is loaded
-            try
-            {
-                var chartLoaded = await JSRuntime.InvokeAsync<bool>("eval", "typeof Chart !== 'undefined'");
-                var leafletLoaded = await JSRuntime.InvokeAsync<bool>("eval", "typeof L !== 'undefined'");
-                var openWeatherLoaded = await JSRuntime.InvokeAsync<bool>("eval", "window.GIBS?.modulesLoadedStatus?.OpenWeatherLoaded === true");
+            var chartLoaded = await JSRuntime.InvokeAsync<bool>("eval", "typeof Chart !== 'undefined'");
+            if (_disposed) return false;
+            var leafletLoaded = await JSRuntime.InvokeAsync<bool>("eval", "typeof L !== 'undefined'");
+            if (_disposed) return false;
+            var openWeatherLoaded = await JSRuntime.InvokeAsync<bool>("eval", "window.GIBS?.modulesLoadedStatus?.OpenWeatherLoaded === true");
+            if (_disposed) return false;
 
-                if (chartLoaded && leafletLoaded && openWeatherLoaded)
+            if (chartLoaded && leafletLoaded && openWeatherLoaded)
+            {
+                if (_enableDebugMode)
                 {
                     await logger.LogInformation("All required scripts loaded: Chart.js, Leaflet.js, and Module.js");
-                    return true;
                 }
-            }
-            catch
-            {
-                // Scripts may not be available yet, continue waiting
+                return true;
             }
 
-            // Wait before checking again
             await Task.Delay(checkIntervalMs);
             elapsedMs += checkIntervalMs;
         }
 
-        await logger.LogWarning("Timeout waiting for scripts to load. Chart.js, Leaflet, or Module.js may not be available.");
+        if (!_disposed)
+        {
+            await logger.LogWarning("Timeout waiting for scripts to load. Chart.js, Leaflet, or Module.js may not be available.");
+        }
         return false;
     }
 

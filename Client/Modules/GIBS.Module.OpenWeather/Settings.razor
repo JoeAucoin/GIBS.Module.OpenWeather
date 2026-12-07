@@ -102,6 +102,13 @@
         </div>
     </div>
 
+    <div class="row mb-1 align-items-center">
+        <Label Class="col-sm-3" For="enableDebugMode" HelpText="Log when the weather scripts have loaded." ResourceKey="EnableDebugMode" ResourceType="@resourceType">Enable Debug Mode: </Label>
+        <div class="col-sm-9">
+            <input id="enableDebugMode" type="checkbox" class="form-check-input" @bind="_enableDebugMode" />
+        </div>
+    </div>
+
 </div>
 
 @code {
@@ -118,6 +125,7 @@
     string _latitude;
     string _longitude;
     string _zoomLevel = "12"; // default zoom level
+    bool _enableDebugMode;
 
     // Fields for the lookup functionality
     private string _lookupMessage = "";
@@ -137,6 +145,7 @@
             _latitude = SettingService.GetSetting(settings, "SettingLatitude", "");
             _longitude = SettingService.GetSetting(settings, "SettingLongitude", "");
             _zoomLevel = SettingService.GetSetting(settings, "SettingZoomLevel", "12");
+            _enableDebugMode = bool.Parse(SettingService.GetSetting(settings, "EnableDebugMode", "false"));
         }
         catch (Exception ex)
         {
@@ -158,6 +167,7 @@
             SettingService.SetSetting(settings, "SettingLatitude", _latitude);
             SettingService.SetSetting(settings, "SettingLongitude", _longitude);
             SettingService.SetSetting(settings, "SettingZoomLevel", _zoomLevel);
+            SettingService.SetSetting(settings, "EnableDebugMode", _enableDebugMode.ToString());
             await SettingService.UpdateModuleSettingsAsync(settings, ModuleState.ModuleId);
         }
         catch (Exception ex)

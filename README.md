@@ -43,12 +43,17 @@ A Blazor module for [Oqtane CMS](https://www.oqtane.org) that displays real-time
 4. Use "Lookup Lat/Long" to auto-fill coordinates
 5. Select units (Imperial/Metric)
 6. Adjust map zoom level as needed
+7. Optionally enable debug mode to log successful weather script loading (off by default)
 
 ## Usage
 
 - View current weather, forecasts, and alerts for your location
 - Use interactive charts for hourly and daily trends
 - Change settings to update displayed data
+
+Charts and the map are initialized once after weather data and scripts are ready.
+Interop cancellation during component disposal is treated as teardown; failures
+while the component is active are logged and displayed.
 
 ## File Structure
 

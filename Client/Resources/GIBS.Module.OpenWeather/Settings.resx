@@ -126,4 +126,10 @@
   <data name="SettingApiKey.Text" xml:space="preserve">
     <value>API Key</value>
   </data>
+  <data name="EnableDebugMode.Text" xml:space="preserve">
+    <value>Enable Debug Mode</value>
+  </data>
+  <data name="EnableDebugMode.HelpText" xml:space="preserve">
+    <value>Log when the weather scripts have loaded.</value>
+  </data>
 </root>
